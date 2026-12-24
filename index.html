@@ -23,12 +23,14 @@ html,body{margin:0;height:100%;background:#120a1e;color:#efe8fb;font:16px/1.4 sy
 button.g{font:600 20px system-ui;padding:14px 34px;border:0;border-radius:14px;background:#7a4fd0;color:#fff}button.k{font:500 15px system-ui;padding:11px 16px;border:0;border-radius:12px;background:#2c1b4d;color:#efe8fb}button:disabled{opacity:.4}
 #altro{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}[hidden]{display:none!important}
 #barra{width:min(320px,80vw);height:8px;border-radius:4px;background:#2c1b4d;overflow:hidden}#barra b{display:block;height:100%;width:0;background:#a77bff}
-#dati{position:fixed;right:8px;top:calc(env(safe-area-inset-top) + 4px);font:12px ui-monospace,monospace;color:#fff;background:#0008;padding:1px 6px;border-radius:6px;pointer-events:none}
+#dati{position:fixed;right:8px;top:calc(env(safe-area-inset-top) + 4px);font:12px ui-monospace,monospace;color:#fff;background:#0008;padding:1px 6px;border-radius:6px}
+#diagnosi{position:fixed;left:50%;transform:translateX(-50%);top:calc(env(safe-area-inset-top) + 6px);z-index:5;box-shadow:0 0 0 1px #7a4fd0}
 @media (orientation:landscape){#schermo{top:0}#canvas{width:auto;height:100vh}#pad{height:100%;bottom:0;pointer-events:none}#pad>*{pointer-events:auto;opacity:.85}
 #croce{left:calc(env(safe-area-inset-left) + 8px);bottom:24px}#a{right:calc(env(safe-area-inset-right) + 8px);bottom:104px}#b{right:calc(env(safe-area-inset-right) + 62px);bottom:24px}
 .p{bottom:auto;width:52px!important;font-size:12px}#menu{left:calc(env(safe-area-inset-left) + 8px);top:10px}#vel{left:calc(env(safe-area-inset-left) + 8px);top:56px}#x{right:calc(env(safe-area-inset-right) + 8px);top:10px}#y{right:calc(env(safe-area-inset-right) + 8px);top:56px}#z{right:calc(env(safe-area-inset-right) + 64px);top:10px}}
 </style></head><body>
 <div id="schermo"><canvas id="canvas"></canvas></div><div id="dati" hidden></div>
+<button id="diagnosi" class="k" hidden>Copia diagnosi</button>
 <div id="pad"><div id="croce"><i d="up"></i><i d="left"></i><i d="right"></i><i d="down"></i></div>
 <button class="t" id="a">A</button><button class="t" id="b">B</button>
 <button class="t p" id="menu">Menu</button><button class="t p" id="vel">Veloce</button><button class="t p" id="x">X</button><button class="t p" id="y">Y</button><button class="t p" id="z">Z</button></div>
@@ -36,4 +38,4 @@ button.g{font:600 20px system-ui;padding:14px 34px;border:0;border-radius:14px;b
 <button class="g" id="scegli" hidden>Scegli il file del gioco</button><button class="g" id="gioca" hidden>Gioca</button>
 <div id="altro" hidden><button class="k" id="cambia">Cambia file del gioco</button><button class="k" id="esporta">Esporta salvataggi</button><button class="k" id="importa">Importa salvataggi</button></div>
 <div id="nota"></div><input type="file" id="file" hidden><input type="file" id="fsalva" multiple hidden></div>
-<script type="module" src="gioco.js"></script></body></html>
+<script type="module" src="gioco.js?v=3"></script></body></html>

@@ -4,7 +4,7 @@ const $ = (i) => document.getElementById(i), q = new URLSearchParams(location.se
 const REMOTO = q.get('gioco'), MEM = +(q.get('mem') || 0), RADICE = '/ombre/opfs', FILE_GIOCO = 'ombre.mkxpz';
 const iOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const inHome = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
-const righe = []; // ultime righe del motore, per capire gli errori
+const righe = [], tutto = []; // righe del motore, per capire gli errori
 const stato = (t) => { $('stato').textContent = t; console.log('[pagina] ' + t); };
 const barra = (f) => { $('barra').hidden = f == null; if (f != null) $('barra').firstElementChild.style.width = Math.round(f * 100) + '%'; };
 const T0 = performance.now(); window.tempi = {}; const segna = (n) => { tempi[n] = Math.round(performance.now() - T0); };
@@ -86,24 +86,25 @@ async function schermata() {
 
 async function avvia() {
   $('gioca').disabled = true; $('altro').hidden = true; stato('Scarico il motore...'); segna('tocco'); acceso(); navigator.storage.persist?.();
-  const [js, wasm] = await Promise.all([pezzo('motore/mkxp-z_libretro.js', 'text/javascript'), pezzo('motore/mkxp-z_libretro.wasm.gz', 'application/wasm')]); segna('motore');
+  let js2; const [js, wasm] = await Promise.all([pezzo('motore/mkxp-z_libretro.js', 'text/javascript'), pezzo('motore/mkxp-z_libretro.wasm.gz', 'application/wasm')]); segna('motore');
+  if (q.get('tex')) js2 = new Blob([`{const M=${+q.get('tex')},P=WebGL2RenderingContext.prototype,g=P.getParameter;P.getParameter=function(x){return x===3379||x===34024?M:g.call(this,x)};for(const f of ['texImage2D','texStorage2D']){const o=P[f];P[f]=function(...a){const w=f==='texImage2D'?a[3]:a[3],h=a[4];if(w>M||h>M)console.log('[motore] TEXTURE TROPPO GRANDE '+f+' '+w+'x'+h);return o.apply(this,a)}}}\n`, js], { type: 'text/javascript' });
   // script caricati prima del gioco: zz-anil-web.rb (Anil-Online, GPL v3), poi i nostri; la prova solo con ?prova=1
-  const PRE = ['zz-anil-web.rb', 'zzy-ombre-web.rb', ...(q.get('prova') ? ['zzz-ombre-prova.rb'] : [])], opz = {};
+  const PRE = ['zz-anil-web.rb', 'zzy-ombre-web.rb', ...(q.get('prova') ? ['zzz-ombre-prova.rb'] : []), ...(q.get('traccia') ? ['zzx-traccia.rb'] : [])], opz = {};
   for (const f of PRE) {
     let t = await (await fetch(f, { cache: 'no-cache' })).text();
-    if (f === 'zzy-ombre-web.rb') t = '# encoding: utf-8\nOMBRE_FUSO = ' + -new Date().getTimezoneOffset() * 60 + '\n' + t; // ora locale del telefono
     if (f === 'zz-anil-web.rb') t = '# encoding: utf-8\nmodule AnilWebLab; OPTS = {"gc"=>"rapida","img"=>"4"}.freeze; end\n' + t;
     await scrivi('system/mkxp-z/Scripts/Preload/' + f, t); opz['mkxp-z_preload-' + [...f].map((c) => c.charCodeAt(0).toString(16).padStart(2, '0')).join('')] = 'enabled';
   }
   await cartella(SALVA); await cartella('states');
   let memoria; for (const mb of MEM ? [MEM] : [1024, 768, 512]) { try { memoria = new WebAssembly.Memory({ initial: 2048, maximum: mb * 16, shared: true }); console.log('[pagina] memoria massima ' + mb + ' MB'); break; } catch (e) { console.log('[pagina] ' + mb + ' MB no: ' + e.message); } }
   if (!memoria) throw new Error('Memoria insufficiente: chiudi le altre schede e riprova.'); window.memoria = memoria;
-  const fine = (t) => { $('avvio').hidden = false; $('gioca').hidden = true; $('altro').hidden = false; stato(t); $('nota').textContent = righe.slice(-6).join('\n'); };
-  const riga = (t) => { console.log('[motore] ' + t); if (!/»|\[INFO\]/.test(t)) { righe.push(t.replace(/^.*?stdout\] /, '')); if (righe.length > 200) righe.shift(); }
+  const fine = (t) => { $('avvio').hidden = false; $('gioca').hidden = true; $('altro').hidden = false; stato(t); $('nota').textContent = righe.slice(-6).join('\n'); $('diagnosi').hidden = false; };
+  const riga = (t) => { console.log('[motore] ' + t); if (!/»|SET_HW_RENDER|Requesting OpenGL/.test(t)) { tutto.push(((performance.now() - T0) / 1000).toFixed(1) + ' ' + t.replace('[libretro INFO] [mkxp-z stdout] ', '')); if (tutto.length > 1500) tutto.splice(400, 100); }
+    if (/\] GUASTO/.test(t)) $('diagnosi').hidden = false; if (!/»|\[INFO\]/.test(t)) { righe.push(t.replace(/^.*?stdout\] /, '')); if (righe.length > 200) righe.shift(); }
     const m = /\[ombre-web\] fps ([\d.]+)/.exec(t); if (m) { $('avvio').hidden = true; if (q.get('fps') !== '0') { $('dati').hidden = false; $('dati').textContent = Math.round(m[1]) + ' fps'; } }
     const s = /»s (\d+):/.exec(t); if (s) barra(Math.min(1, s[1] / 877)); if (/primer cuadro/.test(t)) { segna('primo'); $('avvio').hidden = true; } };
   const n = await Nostalgist.prepare({
-    element: '#canvas', core: { name: 'mkxp-z', js, wasm },
+    element: '#canvas', core: { name: 'mkxp-z', js: js2 || js, wasm },
     emscriptenModule: { wasmMemory: memoria, preRun: [(m) => { m.ENV.OPFS_MOUNT = RADICE; }], print: riga, printErr: riga, onAbort: (w) => fine('Il motore si è fermato: ' + w) },
     retroarchConfig: { savefile_directory: RADICE + '/saves', savestate_directory: RADICE + '/states', system_directory: RADICE + '/system', log_verbosity: true, libretro_log_level: 1, frontend_log_level: 1,
       input_player1_a: 'z', input_player1_b: 'x', input_player1_x: 'shift', input_player1_y: 'a', input_player1_l3: 's', input_player1_r3: 'd', input_player1_l: 'q', input_player1_r: 'w', input_player1_l2: 'ctrl', input_player1_r2: 'rshift', input_player1_start: 'alt', input_player1_select: 'nul', input_menu_toggle: 'f1' },
@@ -113,6 +114,13 @@ async function avvia() {
   M.arguments = [RADICE + '/gioco/' + FILE_GIOCO]; window.nost = n; segna('pronto');
   stato('Carico il gioco...\nPuò volerci un minuto.'); barra(0.02);
   await n.start(); segna('partito'); comandi(n);
+}
+function scheda() { try { const g = document.createElement('canvas').getContext('webgl2'), x = g.getExtension('WEBGL_debug_renderer_info'); return (x ? g.getParameter(x.UNMASKED_RENDERER_WEBGL) : g.getParameter(g.RENDERER)) + ', immagini fino a ' + g.getParameter(g.MAX_TEXTURE_SIZE); } catch (e) { return String(e); } }
+async function diagnosi() {
+  const t = ['Ombre su Insubria web, diagnosi del ' + new Date().toString(), navigator.userAgent, 'scheda: ' + scheda(), `schermo ${innerWidth}x${innerHeight} x${devicePixelRatio}, memoria ${navigator.deviceMemory ?? '?'} GB, motore ${window.memoria ? Math.round(window.memoria.buffer.byteLength / 1048576) : 0} MB, tempi ${JSON.stringify(tempi)}`, '', ...tutto].join('\n');
+  const b = $('diagnosi'), detto = (x) => { b.textContent = x; setTimeout(() => { b.textContent = 'Copia diagnosi'; b.hidden = true; }, 3000); };
+  try { await navigator.clipboard.writeText(t); detto('Copiata: incollala in chat'); }
+  catch { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([t], { type: 'text/plain' })); a.download = 'diagnosi_ombre.txt'; a.click(); detto('Scaricata'); }
 }
 function comandi(n) {
   const tasto = (id, b) => { const e = $(id); let giu = false; const su = (v) => { if (giu === v) return; giu = v; e.classList.toggle('su', v); for (const x of b) v ? n.pressDown(x) : n.pressUp(x); };
@@ -134,15 +142,16 @@ async function isola() {
   prova(() => sessionStorage.setItem('ombre-iso', String(n + 1))); location.reload();
 }
 
+addEventListener('error', (e) => tutto.push('ERRORE ' + e.message)); addEventListener('unhandledrejection', (e) => tutto.push('ERRORE ' + (e.reason?.message || e.reason)));
 async function main() {
   if (!crossOriginIsolated) return isola();
   prova(() => sessionStorage.removeItem('ombre-iso'));
   if (!navigator.storage?.getDirectory) throw new Error('Questo browser è troppo vecchio: aggiornalo e riprova.');
   $('scegli').onclick = $('cambia').onclick = () => $('file').click(); $('file').onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) installa(f).catch(guasto); };
   $('esporta').onclick = () => esporta().catch(guasto); $('importa').onclick = () => $('fsalva').click(); $('fsalva').onchange = (e) => { const f = [...e.target.files]; e.target.value = ''; importa(f).catch(guasto); };
-  $('gioca').onclick = () => avvia().catch(guasto);
+  $('gioca').onclick = () => avvia().catch(guasto); $('diagnosi').onclick = () => diagnosi(); $('dati').onclick = () => { $('diagnosi').hidden = !$('diagnosi').hidden; };
   if (REMOTO) { const testa = await fetch(REMOTO, { method: 'HEAD' }); if (!(await installato()) || q.get('nuovo') || +testa.headers.get('content-length') !== (await installato()).size) await installa(await (await fetch(REMOTO)).blob()); }
   await schermata(); if (q.get('auto') && !$('gioca').hidden) $('gioca').click();
 }
-const guasto = (e) => { $('avvio').hidden = false; barra(null); stato('Errore: ' + (e?.message || e)); console.error(e); $('gioca').disabled = false; };
+const guasto = (e) => { tutto.push('ERRORE PAGINA ' + (e?.stack || e)); $('diagnosi').hidden = false; $('avvio').hidden = false; barra(null); stato('Errore: ' + (e?.message || e)); console.error(e); $('gioca').disabled = false; };
 main().catch(guasto);

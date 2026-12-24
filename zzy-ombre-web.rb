@@ -7,6 +7,37 @@ module OmbreWeb
   def self.dillo(t); puts "[ombre-web] #{t}"; $stdout.flush; end
 end
 OmbreWeb.dillo "ruby #{RUBY_VERSION}"
+# Schermo bloccato: dopo Graphics.freeze il motore non disegna finche' Graphics.transition non riesce, e lo script di
+# Essentials nasconde i suoi errori ("rescue Exception"). Qui l'errore si scrive e, dopo 2,5 s senza disegnare, si sblocca.
+module OmbreGuardia
+  class << self; attr_accessor :fc, :da, :volte; end
+  self.volte = 0
+  def self.dove(l); (l || []).reject { |x| x.to_s =~ /Preload/ }.first(12).join(' < '); end
+  def self.controlla(ora)
+    n = Graphics.frame_count
+    if n != self.fc || !self.da; self.fc = n; self.da = ora; return; end
+    return if ora - self.da < 2.5 || self.volte >= 40
+    self.volte += 1; self.da = ora
+    OmbreWeb.dillo "GUASTO schermo bloccato (#{self.volte}) in #{dove(caller_locations(1))}" if self.volte <= 3
+    begin
+      Graphics.__ombre_transition(0)
+      OmbreWeb.dillo "sblocco provato (#{self.volte})" if self.volte <= 3
+    rescue Exception => e
+      OmbreWeb.dillo "GUASTO sblocco non riuscito: #{e.class}: #{e.message[0, 300]}" if self.volte <= 3
+    end
+  end
+end
+module Graphics
+  class << self
+    alias __ombre_transition transition
+    def transition(*a)
+      __ombre_transition(*a)
+    rescue Exception => e
+      OmbreWeb.dillo "GUASTO dissolvenza #{a.inspect}: #{e.class}: #{e.message[0, 400]} | #{OmbreGuardia.dove(e.backtrace)} | da #{OmbreGuardia.dove(caller_locations(1))}"
+      begin; __ombre_transition(0); OmbreWeb.dillo 'dissolvenza saltata, si continua'; rescue Exception; raise e; end
+    end
+  end
+end
 module Graphics
   class << self
     alias __ombre_update update
@@ -17,6 +48,7 @@ module Graphics
       f = OmbreWeb.ora
       if OmbreWeb.fine; d = f - OmbreWeb.fine; OmbreWeb.peggio = d if d > OmbreWeb.peggio; end
       OmbreWeb.fine = f; OmbreWeb.n += 1
+      OmbreGuardia.controlla(f)
       if f - OmbreWeb.t0 >= 5
         s = f - OmbreWeb.t0
         OmbreWeb.dillo format('fps %.1f ruby %.1f ms (max %.0f) fotogramma peggiore %.0f ms %s mappa %s', OmbreWeb.n / s, OmbreWeb.ruby * 1000 / OmbreWeb.n, OmbreWeb.rmax * 1000, OmbreWeb.peggio * 1000, $scene ? $scene.class : '-', $game_map ? $game_map.map_id : '-')
@@ -53,11 +85,7 @@ module Graphics
   end
 end
 
-# Nel motore web l'orologio e' in UTC: giorno/notte e date usano l'ora locale del telefono
-class << Time
-  alias __ombre_now now
-  def now(**k); t = __ombre_now(**k); (t.utc_offset == 0 && k.empty?) ? t.getlocal(OMBRE_FUSO) : t; end
-end
+# (il motore web da' gia' l'ora locale del telefono, anche se la chiama UTC)
 OmbreWeb.dillo "ora locale #{Time.now}"
 
 # Nella versione web i brani MIDI sono gia' convertiti in ogg: i nomi con ".mid" si cercano senza estensione

@@ -1,6 +1,6 @@
 // Ombre su Insubria nel browser: mkxp-z (WebAssembly) + RetroArch, avviati con Nostalgist.js
 import { Nostalgist } from './nostalgist.js';
-const VERSIONE = 4; // la scrive assembla.sh
+const VERSIONE = 5; // la scrive assembla.sh
 const $ = (i) => document.getElementById(i), q = new URLSearchParams(location.search);
 const REMOTO = q.get('gioco'), MEM = +(q.get('mem') || 0), RADICE = '/ombre/opfs', FILE_GIOCO = 'ombre.mkxpz';
 const iOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -13,15 +13,15 @@ const prova = (f, r) => { try { return f(); } catch { return r; } };
 
 // --- disco del browser (OPFS)
 async function cartella(p, crea = true) { let d = await navigator.storage.getDirectory(); for (const x of p.split('/').filter(Boolean)) d = await d.getDirectoryHandle(x, { create: crea }); return d; }
-async function scrivi(percorso, corpo, avanza) { // testo, byte o flusso: il gioco non passa mai intero dalla memoria
+async function scrivi(percorso, corpo, avanza, daQui = 0) { // testo, byte o flusso: il gioco non passa mai intero dalla memoria
   const i = percorso.lastIndexOf('/'), d = await cartella(percorso.slice(0, i)), nome = percorso.slice(i + 1);
-  const src = URL.createObjectURL(new Blob([`onmessage=async(e)=>{let h;try{const{d,nome,corpo}=e.data;const f=await d.getFileHandle(nome,{create:true});h=await f.createSyncAccessHandle();h.truncate(0);let n=0;
+  const src = URL.createObjectURL(new Blob([`onmessage=async(e)=>{let h;try{const{d,nome,corpo,daQui}=e.data;const f=await d.getFileHandle(nome,{create:true});h=await f.createSyncAccessHandle();h.truncate(daQui);let n=daQui;
     const tutto=(b)=>{let w=0;while(w<b.length)w+=h.write(b.subarray(w),{at:n+w});n+=w;};
     if(typeof corpo==='string')tutto(new TextEncoder().encode(corpo));else if(corpo instanceof Uint8Array)tutto(corpo);
     else if(corpo instanceof Blob){for(let p=0;p<corpo.size;p+=4194304){tutto(new Uint8Array(await corpo.slice(p,p+4194304).arrayBuffer()));postMessage({n});}}
     h.flush();h.close();postMessage({fine:1});}catch(x){try{h&&h.close()}catch{}postMessage({errore:x.name+': '+x.message});}}`], { type: 'text/javascript' }));
   const w = new Worker(src);
-  try { await new Promise((ok, ko) => { w.onmessage = ({ data: m }) => { if (m.fine) ok(); else if (m.errore) ko(new Error(m.errore)); else avanza?.(m.n); }; w.onerror = (e) => ko(new Error(e.message)); w.postMessage({ d, nome, corpo }); }); }
+  try { await new Promise((ok, ko) => { w.onmessage = ({ data: m }) => { if (m.fine) ok(); else if (m.errore) ko(new Error(m.errore)); else avanza?.(m.n); }; w.onerror = (e) => ko(new Error(e.message)); w.postMessage({ d, nome, corpo, daQui }); }); }
   finally { w.terminate(); URL.revokeObjectURL(src); }
 }
 async function pezzo(url, tipo) { // i .gz si scompattano qui: 40 MB di motore diventano circa 12 da scaricare
@@ -56,14 +56,40 @@ async function versione() { // confronta la pagina aperta con quella pubblicata
   try { nuova = (await (await fetch('versione.json?t=' + Date.now(), { cache: 'no-store' })).json()).versione; } catch { return scrivi(' (non riesco a controllare se è la più recente)'); }
   scrivi(nuova > VERSIONE ? ` - è uscita la ${nuova}` : ' - è la più recente'); $('aggiorna').hidden = !(nuova > VERSIONE); $('aggiorna').textContent = 'Aggiorna alla versione ' + nuova;
 }
-async function installato() { try { const f = await (await (await cartella('gioco', false)).getFileHandle(FILE_GIOCO)).getFile(); return prova(() => localStorage.getItem('ombre-ok'), null) === String(f.size) ? f : null; } catch { return null; } }
+async function installato() { try { let f = await (await (await cartella('gioco', false)).getFileHandle(FILE_GIOCO)).getFile(); const ok = +prova(() => localStorage.getItem('ombre-ok'), 0); if (ok && f.size > ok) { await scrivi('gioco/' + FILE_GIOCO, '', null, ok); f = await (await (await cartella('gioco', false)).getFileHandle(FILE_GIOCO)).getFile(); } return prova(() => localStorage.getItem('ombre-ok'), null) === String(f.size) ? f : null; } catch { return null; } }
+// Aggiornamento: un .mkxpz piccolo con i soli file cambiati e "aggiornamento.json". I file nuovi si aggiungono in coda al gioco
+// gia' copiato, poi si riscrive l'indice: finche' l'indice nuovo non e' completo resta valido quello vecchio.
+async function indice(f) {
+  const e = new DataView(await f.slice(f.size - 22).arrayBuffer()); if (f.size < 22 || e.getUint32(0, true) !== 0x06054b50) return null;
+  const cd = new Uint8Array(await f.slice(e.getUint32(16, true), e.getUint32(16, true) + e.getUint32(12, true)).arrayBuffer()), v = new DataView(cd.buffer), r = new Map(), td = new TextDecoder();
+  for (let i = 0; i + 46 <= cd.length && v.getUint32(i, true) === 0x02014b50;) { const n = v.getUint16(i + 28, true), l = 46 + n + v.getUint16(i + 30, true) + v.getUint16(i + 32, true); r.set(td.decode(cd.subarray(i + 46, i + 46 + n)), { voce: cd.slice(i, i + l), pos: v.getUint32(i + 42, true), peso: v.getUint32(i + 20, true), metodo: v.getUint16(i + 10, true) }); i += l; }
+  return r;
+}
+async function corpo(f, x) { const h = new DataView(await f.slice(x.pos, x.pos + 30).arrayBuffer()), da = x.pos + 30 + h.getUint16(26, true) + h.getUint16(28, true); return { da, fine: da + x.peso }; }
+async function aggiornaGioco(f, nuovi) { // restituisce un messaggio d'errore, o null
+  const base = await installato(); if (!base) return 'Questo è un aggiornamento: prima scegli il file completo del gioco.';
+  const j = nuovi.get('aggiornamento.json'), cj = await corpo(f, j), info = JSON.parse(await f.slice(cj.da, cj.fine).text()); nuovi.delete('aggiornamento.json');
+  const origine = +(prova(() => localStorage.getItem('ombre-base'), 0) || base.size);
+  if (!info.basi.includes(origine)) return 'Questo aggiornamento è per un\'altra versione del gioco: serve il file completo.';
+  if ([...nuovi.values()].some((x) => x.metodo !== 0)) return 'Aggiornamento non valido.';
+  const vecchi = await indice(base); if (!vecchi) return 'Il gioco copiato è danneggiato: scegli di nuovo il file completo.';
+  const pezzi = []; let pos = base.size;
+  for (const [nome, x] of nuovi) { const c = await corpo(f, x), b = f.slice(x.pos, c.fine), voce = x.voce.slice(); new DataView(voce.buffer).setUint32(42, pos, true); vecchi.set(nome, { voce }); pezzi.push(b); pos += b.size; }
+  let lungo = 0; for (const x of vecchi.values()) { pezzi.push(x.voce); lungo += x.voce.length; }
+  const e = new DataView(new ArrayBuffer(22)); e.setUint32(0, 0x06054b50, true); e.setUint16(8, vecchi.size, true); e.setUint16(10, vecchi.size, true); e.setUint32(12, lungo, true); e.setUint32(16, pos, true); pezzi.push(e.buffer);
+  const agg = new Uint8Array(await new Blob(pezzi).arrayBuffer());
+  await scrivi('gioco/' + FILE_GIOCO, agg, null, base.size); prova(() => { localStorage.setItem('ombre-ok', String(base.size + agg.length)); localStorage.setItem('ombre-base', String(origine)); });
+  stato(`Gioco aggiornato (${nuovi.size === 1 ? '1 file' : nuovi.size + ' file'}). I salvataggi sono al loro posto.`); return null;
+}
 async function installa(f) {
   $('scegli').hidden = $('gioca').hidden = $('altro').hidden = true;
+  const dentro = f.size < 2e8 ? await indice(f).catch(() => null) : null;
+  if (dentro?.has('aggiornamento.json')) { stato('Aggiorno il gioco...'); const e = await aggiornaGioco(f, dentro); if (e) stato(e); return schermata(); }
   const err = await controlla(f); if (err) { stato(err); return schermata(); }
   const { quota = 0, usage = 0 } = await navigator.storage.estimate?.() ?? {};
   if (quota && quota - usage < f.size * 1.02) { stato(`Spazio insufficiente: servono ${Math.round(f.size / 1e6)} MB e il browser ne concede ${Math.round((quota - usage) / 1e6)}.`); return schermata(); }
   prova(() => localStorage.removeItem('ombre-ok')); stato(`Copio il gioco (${Math.round(f.size / 1e6)} MB)...\nTieni aperta questa pagina.`); barra(0);
-  await scrivi('gioco/' + FILE_GIOCO, f, (n) => barra(n / f.size)); prova(() => localStorage.setItem('ombre-ok', String(f.size)));
+  await scrivi('gioco/' + FILE_GIOCO, f, (n) => barra(n / f.size)); prova(() => { localStorage.setItem('ombre-ok', String(f.size)); localStorage.setItem('ombre-base', String(f.size)); });
   barra(null); stato('Gioco copiato.'); await schermata();
 }
 
@@ -95,7 +121,7 @@ let blocco; async function acceso() { try { blocco = await navigator.wakeLock?.r
 
 async function schermata() {
   const f = await installato(); gioco = f ? await dataGioco(f) : ''; versione(); $('scegli').hidden = !!f; $('gioca').hidden = !f; $('altro').hidden = false; $('cambia').hidden = !f;
-  if (f && /^(Prep|Gioco cop)/.test($('stato').textContent)) stato('Pronto.');
+  if (f && /^(Prep|Gioco copiato)/.test($('stato').textContent)) stato('Pronto.');
   if (!f && /^Prep/.test($('stato').textContent)) stato('Scegli il file del gioco (.mkxpz) che ti è stato inviato.\nSi copia una volta sola.');
   $('nota').textContent = iOS && !inHome && !f ? 'Su iPhone, prima di scegliere il file: tocca Condividi, poi "Aggiungi alla schermata Home", e apri il gioco da lì. Così occupa tutto lo schermo e Safari non cancella i salvataggi dopo una settimana.' : '';
 }

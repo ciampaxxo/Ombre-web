@@ -1,5 +1,6 @@
 // Ombre su Insubria nel browser: mkxp-z (WebAssembly) + RetroArch, avviati con Nostalgist.js
 import { Nostalgist } from './nostalgist.js';
+const VERSIONE = 4; // la scrive assembla.sh
 const $ = (i) => document.getElementById(i), q = new URLSearchParams(location.search);
 const REMOTO = q.get('gioco'), MEM = +(q.get('mem') || 0), RADICE = '/ombre/opfs', FILE_GIOCO = 'ombre.mkxpz';
 const iOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -40,6 +41,21 @@ async function controlla(f) {
   if (cd.includes('Pokemon Essentials v21.1 2023-07-30/')) return 'Questo è lo zip per PC. Serve il file per il browser (.mkxpz).';
   return null;
 }
+async function dataGioco(f) {
+  try {
+    const coda = new DataView(await f.slice(f.size - 22).arrayBuffer()); if (coda.getUint32(0, true) !== 0x06054b50) return '';
+    const cd = new DataView(await f.slice(coda.getUint32(16, true), coda.getUint32(16, true) + coda.getUint32(12, true)).arrayBuffer());
+    let m = 0; for (let i = 0; i + 46 <= cd.byteLength && cd.getUint32(i, true) === 0x02014b50; i += 46 + cd.getUint16(i + 28, true) + cd.getUint16(i + 30, true) + cd.getUint16(i + 32, true)) m = Math.max(m, cd.getUint16(i + 14, true) * 65536 + cd.getUint16(i + 12, true));
+    const d = m >>> 16, o = m & 65535, z = (n) => String(n).padStart(2, '0'); return `${z(d & 31)}/${z((d >> 5) & 15)}/${1980 + (d >> 9)} ${z(o >> 11)}:${z((o >> 5) & 63)}`;
+  } catch { return ''; }
+}
+let nuova = 0, gioco = '';
+async function versione() { // confronta la pagina aperta con quella pubblicata
+  const e = $('versione'); const scrivi = (t) => { e.textContent = `Versione ${VERSIONE}${t}` + (gioco ? `\nFile del gioco del ${gioco}` : ''); };
+  scrivi('');
+  try { nuova = (await (await fetch('versione.json?t=' + Date.now(), { cache: 'no-store' })).json()).versione; } catch { return scrivi(' (non riesco a controllare se è la più recente)'); }
+  scrivi(nuova > VERSIONE ? ` - è uscita la ${nuova}` : ' - è la più recente'); $('aggiorna').hidden = !(nuova > VERSIONE); $('aggiorna').textContent = 'Aggiorna alla versione ' + nuova;
+}
 async function installato() { try { const f = await (await (await cartella('gioco', false)).getFileHandle(FILE_GIOCO)).getFile(); return prova(() => localStorage.getItem('ombre-ok'), null) === String(f.size) ? f : null; } catch { return null; } }
 async function installa(f) {
   $('scegli').hidden = $('gioca').hidden = $('altro').hidden = true;
@@ -78,20 +94,21 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) { sv
 let blocco; async function acceso() { try { blocco = await navigator.wakeLock?.request('screen'); } catch { /* non importa */ } }
 
 async function schermata() {
-  const f = await installato(); $('scegli').hidden = !!f; $('gioca').hidden = !f; $('altro').hidden = false; $('cambia').hidden = !f;
+  const f = await installato(); gioco = f ? await dataGioco(f) : ''; versione(); $('scegli').hidden = !!f; $('gioca').hidden = !f; $('altro').hidden = false; $('cambia').hidden = !f;
   if (f && /^(Prep|Gioco cop)/.test($('stato').textContent)) stato('Pronto.');
   if (!f && /^Prep/.test($('stato').textContent)) stato('Scegli il file del gioco (.mkxpz) che ti è stato inviato.\nSi copia una volta sola.');
   $('nota').textContent = iOS && !inHome && !f ? 'Su iPhone, prima di scegliere il file: tocca Condividi, poi "Aggiungi alla schermata Home", e apri il gioco da lì. Così occupa tutto lo schermo e Safari non cancella i salvataggi dopo una settimana.' : '';
 }
 
 async function avvia() {
-  $('gioca').disabled = true; $('altro').hidden = true; stato('Scarico il motore...'); segna('tocco'); acceso(); navigator.storage.persist?.();
+  $('gioca').disabled = true; $('altro').hidden = $('aggiorna').hidden = true; stato('Scarico il motore...'); segna('tocco'); acceso(); navigator.storage.persist?.();
   let js2; const [js, wasm] = await Promise.all([pezzo('motore/mkxp-z_libretro.js', 'text/javascript'), pezzo('motore/mkxp-z_libretro.wasm.gz', 'application/wasm')]); segna('motore');
   if (q.get('tex')) js2 = new Blob([`{const M=${+q.get('tex')},P=WebGL2RenderingContext.prototype,g=P.getParameter;P.getParameter=function(x){return x===3379||x===34024?M:g.call(this,x)};for(const f of ['texImage2D','texStorage2D']){const o=P[f];P[f]=function(...a){const w=f==='texImage2D'?a[3]:a[3],h=a[4];if(w>M||h>M)console.log('[motore] TEXTURE TROPPO GRANDE '+f+' '+w+'x'+h);return o.apply(this,a)}}}\n`, js], { type: 'text/javascript' });
   // script caricati prima del gioco: zz-anil-web.rb (Anil-Online, GPL v3), poi i nostri; la prova solo con ?prova=1
   const PRE = ['zz-anil-web.rb', 'zzy-ombre-web.rb', ...(q.get('prova') ? ['zzz-ombre-prova.rb'] : []), ...(q.get('traccia') ? ['zzx-traccia.rb'] : [])], opz = {};
   for (const f of PRE) {
     let t = await (await fetch(f, { cache: 'no-cache' })).text();
+    if (f === 'zzy-ombre-web.rb') t = `# encoding: utf-8\nOMBRE_VERSIONE = ${VERSIONE}\nOMBRE_GIOCO = '${gioco}'\n` + t;
     if (f === 'zz-anil-web.rb') t = '# encoding: utf-8\nmodule AnilWebLab; OPTS = {"gc"=>"rapida","img"=>"4"}.freeze; end\n' + t;
     await scrivi('system/mkxp-z/Scripts/Preload/' + f, t); opz['mkxp-z_preload-' + [...f].map((c) => c.charCodeAt(0).toString(16).padStart(2, '0')).join('')] = 'enabled';
   }
@@ -117,7 +134,7 @@ async function avvia() {
 }
 function scheda() { try { const g = document.createElement('canvas').getContext('webgl2'), x = g.getExtension('WEBGL_debug_renderer_info'); return (x ? g.getParameter(x.UNMASKED_RENDERER_WEBGL) : g.getParameter(g.RENDERER)) + ', immagini fino a ' + g.getParameter(g.MAX_TEXTURE_SIZE); } catch (e) { return String(e); } }
 async function diagnosi() {
-  const t = ['Ombre su Insubria web, diagnosi del ' + new Date().toString(), navigator.userAgent, 'scheda: ' + scheda(), `schermo ${innerWidth}x${innerHeight} x${devicePixelRatio}, memoria ${navigator.deviceMemory ?? '?'} GB, motore ${window.memoria ? Math.round(window.memoria.buffer.byteLength / 1048576) : 0} MB, tempi ${JSON.stringify(tempi)}`, '', ...tutto].join('\n');
+  const t = ['Ombre su Insubria web, versione ' + VERSIONE + ', gioco del ' + (gioco || '?') + ', diagnosi del ' + new Date().toString(), navigator.userAgent, 'scheda: ' + scheda(), `schermo ${innerWidth}x${innerHeight} x${devicePixelRatio}, memoria ${navigator.deviceMemory ?? '?'} GB, motore ${window.memoria ? Math.round(window.memoria.buffer.byteLength / 1048576) : 0} MB, tempi ${JSON.stringify(tempi)}`, '', ...tutto].join('\n');
   const b = $('diagnosi'), detto = (x) => { b.textContent = x; setTimeout(() => { b.textContent = 'Copia diagnosi'; b.hidden = true; }, 3000); };
   try { await navigator.clipboard.writeText(t); detto('Copiata: incollala in chat'); }
   catch { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([t], { type: 'text/plain' })); a.download = 'diagnosi_ombre.txt'; a.click(); detto('Scaricata'); }
@@ -144,12 +161,13 @@ async function isola() {
 
 addEventListener('error', (e) => tutto.push('ERRORE ' + e.message)); addEventListener('unhandledrejection', (e) => tutto.push('ERRORE ' + (e.reason?.message || e.reason)));
 async function main() {
+  $('versione').textContent = 'Versione ' + VERSIONE;
   if (!crossOriginIsolated) return isola();
   prova(() => sessionStorage.removeItem('ombre-iso'));
   if (!navigator.storage?.getDirectory) throw new Error('Questo browser è troppo vecchio: aggiornalo e riprova.');
   $('scegli').onclick = $('cambia').onclick = () => $('file').click(); $('file').onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) installa(f).catch(guasto); };
   $('esporta').onclick = () => esporta().catch(guasto); $('importa').onclick = () => $('fsalva').click(); $('fsalva').onchange = (e) => { const f = [...e.target.files]; e.target.value = ''; importa(f).catch(guasto); };
-  $('gioca').onclick = () => avvia().catch(guasto); $('diagnosi').onclick = () => diagnosi(); $('dati').onclick = () => { $('diagnosi').hidden = !$('diagnosi').hidden; };
+  $('gioca').onclick = () => avvia().catch(guasto); $('aggiorna').onclick = () => location.replace('./?v=' + nuova); $('diagnosi').onclick = () => diagnosi(); $('dati').onclick = () => { $('diagnosi').hidden = !$('diagnosi').hidden; };
   if (REMOTO) { const testa = await fetch(REMOTO, { method: 'HEAD' }); if (!(await installato()) || q.get('nuovo') || +testa.headers.get('content-length') !== (await installato()).size) await installa(await (await fetch(REMOTO)).blob()); }
   await schermata(); if (q.get('auto') && !$('gioca').hidden) $('gioca').click();
 }

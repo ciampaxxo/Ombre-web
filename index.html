@@ -24,6 +24,7 @@ button.g{font:600 20px system-ui;padding:14px 34px;border:0;border-radius:14px;b
 #altro{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}[hidden]{display:none!important}
 #barra{width:min(320px,80vw);height:8px;border-radius:4px;background:#2c1b4d;overflow:hidden}#barra b{display:block;height:100%;width:0;background:#a77bff}
 #dati{position:fixed;right:8px;top:calc(env(safe-area-inset-top) + 4px);font:12px ui-monospace,monospace;color:#fff;background:#0008;padding:1px 6px;border-radius:6px}
+#versione{color:#a895cc;font-size:14px;white-space:pre-wrap}#aggiorna{background:#7a4fd0}
 #diagnosi{position:fixed;left:50%;transform:translateX(-50%);top:calc(env(safe-area-inset-top) + 6px);z-index:5;box-shadow:0 0 0 1px #7a4fd0}
 @media (orientation:landscape){#schermo{top:0}#canvas{width:auto;height:100vh}#pad{height:100%;bottom:0;pointer-events:none}#pad>*{pointer-events:auto;opacity:.85}
 #croce{left:calc(env(safe-area-inset-left) + 8px);bottom:24px}#a{right:calc(env(safe-area-inset-right) + 8px);bottom:104px}#b{right:calc(env(safe-area-inset-right) + 62px);bottom:24px}
@@ -37,5 +38,5 @@ button.g{font:600 20px system-ui;padding:14px 34px;border:0;border-radius:14px;b
 <div id="avvio"><h1>Ombre su Insubria</h1><div id="stato">Preparazione...</div><div id="barra" hidden><b></b></div>
 <button class="g" id="scegli" hidden>Scegli il file del gioco</button><button class="g" id="gioca" hidden>Gioca</button>
 <div id="altro" hidden><button class="k" id="cambia">Cambia file del gioco</button><button class="k" id="esporta">Esporta salvataggi</button><button class="k" id="importa">Importa salvataggi</button></div>
-<div id="nota"></div><input type="file" id="file" hidden><input type="file" id="fsalva" multiple hidden></div>
-<script type="module" src="gioco.js?v=3"></script></body></html>
+<div id="nota"></div><button class="k" id="aggiorna" hidden>Aggiorna</button><div id="versione"></div><input type="file" id="file" hidden><input type="file" id="fsalva" multiple hidden></div>
+<script type="module" src="gioco.js?v=4"></script></body></html>

@@ -1628,7 +1628,7 @@ module AnilWeb
   end
 
   def self.apply_frame_rate
-    @fps_names.replace(fps_limits.map { |n| n == 0 ? "Máx" : n.to_s })
+    @fps_names.replace(fps_limits.map { |n| n == 0 ? "Max" : n.to_s })
     fps = target_fps
     return unless fps && Graphics.respond_to?(:anil_web_set_frame_rate)
     before = (Graphics.frame_rate rescue 0)
@@ -1964,9 +1964,9 @@ module AnilWeb
 
   # --- b) Cuadros por segundo ---
   FPS_ABOUT = {
-    30 => "Se ve menos suave, pero tu equipo calienta menos y la batería dura más.",
-    40 => "Entre 30 y 60. En muchas pantallas se ve menos parejo que con 30.",
-    60 => "Los recomendados."
+    30 => "Meno fluido, ma il telefono scalda meno e la batteria dura di più.",
+    40 => "Una via di mezzo. Su molti schermi è meno regolare di 30.",
+    60 => "Il valore consigliato."
   }.freeze
 
   def self.fps_index
@@ -1976,9 +1976,9 @@ module AnilWeb
   # Lo que dice abajo, según lo que esté elegido
   def self.fps_about
     limit = fps_limits[fps_index]
-    text = FPS_ABOUT[limit] || "Se ve más suave, si tu equipo puede. Calienta más y gasta más batería."
-    text = "Tu pantalla muestra hasta #{[@screen_hz, 60].max}.#{" Más suave, pero calienta más." if @screen_hz > 60}" if limit == 0
-    "#{text}\nLa velocidad del juego no cambia."
+    text = FPS_ABOUT[limit] || "Più fluido, se il telefono ce la fa. Scalda e consuma di più."
+    text = "Il tuo schermo arriva a #{[@screen_hz, 60].max}.#{" Più fluido, ma scalda di più." if @screen_hz > 60}" if limit == 0
+    "#{text}\nLa velocità del gioco non cambia."
   end
 
   def self.fps_option

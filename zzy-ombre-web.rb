@@ -112,3 +112,35 @@ module Graphics
     end
   end
 end
+
+# In fondo alle Opzioni: versione della pagina e del motore (il numero lo passa gioco.js)
+module Graphics
+  class << self
+    alias __ombre_versione update
+    def update(*a)
+      if !@ombre_versione && defined?(MenuHandlers) && defined?(PropertyMixin) && defined?(PokemonOption_Scene)
+        @ombre_versione = true
+        Object.class_eval <<-'R', 'OmbreWebTesto'
+          class OmbreWebTesto # una voce di sola lettura: mostra un testo e non cambia
+            include PropertyMixin
+            attr_reader :values
+            def initialize(name, values, get_proc, set_proc); @name = name; @values = values; @get_proc = get_proc; @set_proc = set_proc; end
+            def next(i); i; end
+            def prev(i); i; end
+          end
+        R
+        v = defined?(OMBRE_VERSIONE) ? OMBRE_VERSIONE : 0
+        MenuHandlers.add(:options_menu, :ombre_versione_web, {
+          "name"        => "Versione web",
+          "order"       => 100_000,
+          "type"        => OmbreWebTesto,
+          "parameters"  => [v.to_s],
+          "description" => proc { next (defined?(OMBRE_GIOCO) && OMBRE_GIOCO != "") ? "Versione #{v} della pagina e del motore.\nFile del gioco del #{OMBRE_GIOCO}." : "Versione #{v} della pagina e del motore." },
+          "get_proc"    => proc { next 0 },
+          "set_proc"    => proc { |*_a| }
+        })
+      end
+      __ombre_versione(*a)
+    end
+  end
+end

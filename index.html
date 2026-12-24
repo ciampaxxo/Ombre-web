@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="it"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="theme-color" content="#120a1e">
+<link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icona.png"><link rel="icon" href="icona.png">
+<title>Ombre su Insubria</title>
+<!-- serve solo dove il sito non puo' mandare le intestazioni COOP/COEP (es. GitHub Pages) -->
+<script>window.coi = { coepCredentialless: () => false, quiet: true };</script><script src="coi-serviceworker.js"></script>
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-select:none}
+html,body{margin:0;height:100%;background:#120a1e;color:#efe8fb;font:16px/1.4 system-ui,sans-serif;overflow:hidden;overscroll-behavior:none}
+#schermo{position:fixed;left:0;right:0;top:env(safe-area-inset-top);display:flex;justify-content:center;touch-action:none}
+#canvas{display:block;width:min(100vw,calc((100vh - 330px)*4/3));aspect-ratio:4/3;background:#000;image-rendering:pixelated;outline:0}
+#pad{position:fixed;left:0;right:0;bottom:calc(env(safe-area-inset-bottom) + 10px);height:290px;touch-action:none}
+.t{position:absolute;border:0;border-radius:50%;background:#3a2563;color:#efe8fb;font:600 20px system-ui;padding:0;touch-action:none}.t.su{background:#7a4fd0}
+#croce{position:absolute;left:16px;bottom:62px;width:168px;height:168px;border-radius:28px;background:#24153f;touch-action:none}
+#croce i{position:absolute;width:54px;height:54px;border-radius:12px;background:#3a2563}#croce i.su{background:#7a4fd0}
+#croce [d=up]{left:57px;top:4px}#croce [d=down]{left:57px;bottom:4px}#croce [d=left]{left:4px;top:57px}#croce [d=right]{right:4px;top:57px}
+#a{right:16px;bottom:142px;width:78px;height:78px}#b{right:100px;bottom:84px;width:78px;height:78px}
+.p{border-radius:14px;height:40px;font-size:14px;bottom:0}
+#menu{left:16px;width:76px}#vel{left:98px;width:76px}#x{right:120px;width:46px}#y{right:68px;width:46px}#z{right:16px;width:46px}
+#avvio{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:#120a1e;padding:24px;text-align:center;overflow:auto}
+#avvio[hidden]{display:none}#avvio h1{margin:0;font-size:28px}#stato{white-space:pre-wrap;max-width:32em}#nota{max-width:32em;color:#c3b3e2;font-size:15px;white-space:pre-wrap}
+button.g{font:600 20px system-ui;padding:14px 34px;border:0;border-radius:14px;background:#7a4fd0;color:#fff}button.k{font:500 15px system-ui;padding:11px 16px;border:0;border-radius:12px;background:#2c1b4d;color:#efe8fb}button:disabled{opacity:.4}
+#altro{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}[hidden]{display:none!important}
+#barra{width:min(320px,80vw);height:8px;border-radius:4px;background:#2c1b4d;overflow:hidden}#barra b{display:block;height:100%;width:0;background:#a77bff}
+#dati{position:fixed;right:8px;top:calc(env(safe-area-inset-top) + 4px);font:12px ui-monospace,monospace;color:#fff;background:#0008;padding:1px 6px;border-radius:6px;pointer-events:none}
+@media (orientation:landscape){#schermo{top:0}#canvas{width:auto;height:100vh}#pad{height:100%;bottom:0;pointer-events:none}#pad>*{pointer-events:auto;opacity:.85}
+#croce{left:calc(env(safe-area-inset-left) + 8px);bottom:24px}#a{right:calc(env(safe-area-inset-right) + 8px);bottom:104px}#b{right:calc(env(safe-area-inset-right) + 62px);bottom:24px}
+.p{bottom:auto;width:52px!important;font-size:12px}#menu{left:calc(env(safe-area-inset-left) + 8px);top:10px}#vel{left:calc(env(safe-area-inset-left) + 8px);top:56px}#x{right:calc(env(safe-area-inset-right) + 8px);top:10px}#y{right:calc(env(safe-area-inset-right) + 8px);top:56px}#z{right:calc(env(safe-area-inset-right) + 64px);top:10px}}
+</style></head><body>
+<div id="schermo"><canvas id="canvas"></canvas></div><div id="dati" hidden></div>
+<div id="pad"><div id="croce"><i d="up"></i><i d="left"></i><i d="right"></i><i d="down"></i></div>
+<button class="t" id="a">A</button><button class="t" id="b">B</button>
+<button class="t p" id="menu">Menu</button><button class="t p" id="vel">Veloce</button><button class="t p" id="x">X</button><button class="t p" id="y">Y</button><button class="t p" id="z">Z</button></div>
+<div id="avvio"><h1>Ombre su Insubria</h1><div id="stato">Preparazione...</div><div id="barra" hidden><b></b></div>
+<button class="g" id="scegli" hidden>Scegli il file del gioco</button><button class="g" id="gioca" hidden>Gioca</button>
+<div id="altro" hidden><button class="k" id="cambia">Cambia file del gioco</button><button class="k" id="esporta">Esporta salvataggi</button><button class="k" id="importa">Importa salvataggi</button></div>
+<div id="nota"></div><input type="file" id="file" hidden><input type="file" id="fsalva" multiple hidden></div>
+<script type="module" src="gioco.js"></script></body></html>

@@ -1,0 +1,51 @@
+--- a/src/physfs_archiver_zip.c
++++ b/src/physfs_archiver_zip.c
+@@ -1164,17 +1164,45 @@
+     const int zip64 = info->zip64;
+     PHYSFS_uint64 i;
+ 
+-    BAIL_IF_ERRPASS(!io->seek(io, central_ofs), 0);
++    /* ombre-web: read the whole central directory at once and parse it from
++     * memory. On the web every small read is a slow disk operation (about
++     * 1 ms per entry: 25 s for a game with 23 000 files). */
++    PHYSFS_Io *mem = NULL;
++    void *buf = NULL;
++    const PHYSFS_sint64 total = io->length(io);
++    if ((total > 0) && ((PHYSFS_uint64) total > central_ofs))
++    {
++        const PHYSFS_uint64 len = (PHYSFS_uint64) total - central_ofs;
++        if ((len < 64 * 1024 * 1024) && ((buf = allocator.Malloc(len)) != NULL))
++        {
++            if (io->seek(io, central_ofs) && (io->read(io, buf, len) == (PHYSFS_sint64) len))
++                mem = __PHYSFS_createMemoryIo(buf, len, NULL);
++        } /* if */
++    } /* if */
++
++    if (mem != NULL)
++        info->io = mem;
++    else
++        BAIL_IF_ERRPASS(!io->seek(io, central_ofs), 0);
+ 
+     for (i = 0; i < entry_count; i++)
+     {
+         ZIPentry *entry = zip_load_entry(info, zip64, data_ofs);
+-        BAIL_IF_ERRPASS(!entry, 0);
++        if (!entry)
++            break;
+         if (zip_entry_is_tradional_crypto(entry))
+             info->has_crypto = 1;
+     } /* for */
+ 
+-    return 1;
++    if (mem != NULL)
++    {
++        info->io = io;
++        mem->destroy(mem);
++    } /* if */
++    if (buf != NULL)
++        allocator.Free(buf);
++
++    return i == entry_count;
+ } /* zip_load_entries */
+ 
+ 

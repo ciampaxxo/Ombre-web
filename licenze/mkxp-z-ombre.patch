@@ -1,0 +1,122 @@
+diff --git a/src/audio/sharedmidistate.h b/src/audio/sharedmidistate.h
+index b43860f..8ea16dc 100644
+--- a/src/audio/sharedmidistate.h
++++ b/src/audio/sharedmidistate.h
+@@ -196,6 +196,8 @@ private:
+ 				if (std::strcmp(filename, "/GMGSx.sf2") == 0)
+ 					return (void *)new data;
+ 				PHYSFS_File *file = PHYSFS_openRead(mkxp_retro::fs->normalize(filename, false, true, "/Game").c_str());
++				if (file != nullptr)
++					PHYSFS_setBuffer(file, 256 * 1024); // ombre-web: many tiny reads otherwise
+ 				return file == nullptr ? nullptr : (void *)new data(file);
+ 			},
+ 			[](void *buf, fluid_long_long_t count, void *handle) {
+diff --git a/src/core.cpp b/src/core.cpp
+index c7c2230..54a0bd5 100644
+--- a/src/core.cpp
++++ b/src/core.cpp
+@@ -200,6 +200,8 @@ struct physfs_allow_duplicates_guard {
+ static uint64_t frame_count;
+ static struct atomic<uint64_t> frame_time;
+ static uint64_t frame_time_remainder;
++// anil-web: signed frame-time balance for pacing with half a frame of tolerance (see retro_run).
++static int64_t anil_frame_balance;
+ static uint64_t retro_run_count;
+ 
+ extern const uint8_t mkxp_sandbox_dist_zip[];
+@@ -1238,6 +1240,10 @@ static bool init_sandbox() {
+         PHYSFS_mount(fonts_path.c_str(), "/Game/Fonts", true);
+     }
+ 
++    // anil-web: the path cache is built before the save directory is mounted over /Game.
++    // Otherwise every PHYSFS_stat() of a game file first misses in the save directory,
++    // and on the web (OPFS) each miss is a slow asynchronous lookup (26 000 files -> tens of seconds).
++    bool anil_path_cache_done = false;
+     {
+         const char *save_path;
+         if (environment(RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY, &save_path) && save_path != nullptr) {
+@@ -1324,6 +1330,10 @@ static bool init_sandbox() {
+                 deinit_sandbox();
+                 return false;
+             }
++            if (conf->pathCache) {
++                fs->createPathCache();
++                anil_path_cache_done = true;
++            }
+             {
+                 // PhysFS won't normally allow us to mount the save directory in two locations at once,
+                 // so we temporarily disable the duplicate detection here
+@@ -1341,7 +1351,7 @@ static bool init_sandbox() {
+         }
+     }
+ 
+-    if (conf->pathCache) {
++    if (conf->pathCache && !anil_path_cache_done) {
+         fs->createPathCache();
+     }
+ 
+@@ -1429,6 +1439,7 @@ static bool init_sandbox() {
+     frame_count = 0;
+     frame_time = 0;
+     frame_time_remainder = 0;
++    anil_frame_balance = 0;
+     retro_run_count = 0;
+ 
+     while (!sb().run<struct init>().has_value());
+@@ -1530,10 +1541,24 @@ extern "C" RETRO_API void retro_run() {
+     }
+     assert(mkxp_retro::sandbox.has_value() == shared_state_initialized.load_relaxed());
+ 
+-    bool should_render = mkxp_retro::sandbox.has_value() && (frame_count == 0 || frame_time_remainder >= (uint64_t)frame_time_callback.reference);
++    // anil-web: pacing with half a frame of tolerance. The frontend's frame time deltas jitter
++    // around the display period (16.7 ms at 60 Hz, +-1-2 ms in a browser). With the strict
++    // "remainder >= reference" test, a slightly short delta skipped a game frame now and then
++    // (1-3 per second at 60 fps: a visible hitch). Now a game frame runs when at least half a
++    // frame of time is due; the balance can go below zero, so the long-run rate still never
++    // exceeds Graphics.frame_rate, and it is capped at half a frame so there is no catch-up burst.
++    const int64_t anil_ref = (int64_t)frame_time_callback.reference;
++    anil_frame_balance += (int64_t)frame_time_remainder;
++    frame_time_remainder = 0;
++    bool should_render = mkxp_retro::sandbox.has_value() && (frame_count == 0 || anil_frame_balance >= anil_ref / 2);
+ 
+     if (should_render) {
+-        frame_time_remainder %= (uint64_t)frame_time_callback.reference;
++        anil_frame_balance -= anil_ref;
++        if (anil_frame_balance > anil_ref / 2) {
++            anil_frame_balance = anil_ref / 2;
++        } else if (anil_frame_balance < -anil_ref) {
++            anil_frame_balance = -anil_ref;
++        }
+     }
+ 
+     if (!frame_time_callback_enabled) {
+diff --git a/src/sharedstate.cpp b/src/sharedstate.cpp
+index 342cdc2..b3b0400 100644
+--- a/src/sharedstate.cpp
++++ b/src/sharedstate.cpp
+@@ -195,8 +195,12 @@ struct SharedStatePrivate
+ 
+ 		/* RGSS3 games will call setup_midi, so there's
+ 		 * no need to do it on startup */
++		/* ombre-web: loading the soundfont takes several seconds on the web;
++		 * ALStream already does it when the first MIDI file is played */
++#ifndef __EMSCRIPTEN__
+ 		if (rgssVer <= 2)
+ 			midiState.initIfNeeded(threadData->config);
++#endif
+ 	}
+ 
+ 	~SharedStatePrivate()
+diff --git a/src/util/encoding.h b/src/util/encoding.h
+index 8d0bcc9..9ed9323 100644
+--- a/src/util/encoding.h
++++ b/src/util/encoding.h
+@@ -72,7 +72,7 @@ static std::string convertString(const std::string &str, const char *charset) {
+ static std::string convertStringToUtf32(const std::string &str) {
+     std::string charset = getCharset(str);
+ 
+-    iconv_t cd = iconv_open("UCS-4-INTERNAL", charset.c_str());
++    iconv_t cd = iconv_open("UTF-32LE", charset.c_str());
+ 
+     // Fix iconv_open on unknown charset
+     if (cd == (iconv_t)-1)

@@ -1,0 +1,6 @@
+Questa pagina contiene solo il motore, non i file del gioco.
+- mkxp-z (GPL v2 o successive), white-axe/mkxp-z commit a77623a, con le patch di Anil-Online e i due file .patch in questa cartella
+- RetroArch (GPL v3), libretro/RetroArch commit 69a4f0e
+- zz-anil-web.rb e le patch del motore: PacherAgustin/Anil-Online (GPL v3), con una piccola modifica
+- Nostalgist.js (MIT), coi-serviceworker (MIT)
+Il codice di questa pagina (gioco.js, index.html, zzy-ombre-web.rb) e' distribuito con licenza GPL v3.

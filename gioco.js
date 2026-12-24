@@ -124,8 +124,18 @@ function comandi(n) {
   document.addEventListener('contextmenu', (e) => e.preventDefault());
 }
 
+// Dove il sito non manda le intestazioni COOP/COEP (GitHub Pages) le aggiunge un service worker: si aspetta che sia attivo e si ricarica
+async function isola() {
+  const vecchio = 'Questo browser non permette al gioco di partire.\nServono Safari o Chrome aggiornati, non in navigazione privata.';
+  const n = +prova(() => sessionStorage.getItem('ombre-iso'), 0) || 0; stato('Preparo la pagina...');
+  if (!navigator.serviceWorker || n >= 3) throw new Error(vecchio);
+  try { await navigator.serviceWorker.register('coi-serviceworker.js'); } catch (e) { throw new Error(vecchio + '\n(' + e.message.slice(0, 160) + ')'); }
+  await Promise.race([navigator.serviceWorker.ready, new Promise((_, ko) => setTimeout(() => ko(new Error('Connessione troppo lenta: ricarica la pagina.')), 45000))]);
+  prova(() => sessionStorage.setItem('ombre-iso', String(n + 1))); location.reload();
+}
+
 async function main() {
-  if (!crossOriginIsolated) { if (prova(() => sessionStorage.getItem('ombre-iso'), '1')) throw new Error('Questo browser non permette al gioco di partire.\nServono Safari o Chrome aggiornati, non in navigazione privata.'); prova(() => sessionStorage.setItem('ombre-iso', '1')); stato('Preparo la pagina...'); setTimeout(() => location.reload(), 1500); return; }
+  if (!crossOriginIsolated) return isola();
   prova(() => sessionStorage.removeItem('ombre-iso'));
   if (!navigator.storage?.getDirectory) throw new Error('Questo browser è troppo vecchio: aggiornalo e riprova.');
   $('scegli').onclick = $('cambia').onclick = () => $('file').click(); $('file').onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) installa(f).catch(guasto); };

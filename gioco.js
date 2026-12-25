@@ -1,6 +1,6 @@
 // Ombre su Insubria nel browser: mkxp-z (WebAssembly) + RetroArch, avviati con Nostalgist.js
 import { Nostalgist } from './nostalgist.js';
-const VERSIONE = 5; // la scrive assembla.sh
+const VERSIONE = 6; // la scrive assembla.sh
 const $ = (i) => document.getElementById(i), q = new URLSearchParams(location.search);
 const REMOTO = q.get('gioco'), MEM = +(q.get('mem') || 0), RADICE = '/ombre/opfs', FILE_GIOCO = 'ombre.mkxpz';
 const iOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -13,16 +13,22 @@ const prova = (f, r) => { try { return f(); } catch { return r; } };
 
 // --- disco del browser (OPFS)
 async function cartella(p, crea = true) { let d = await navigator.storage.getDirectory(); for (const x of p.split('/').filter(Boolean)) d = await d.getDirectoryHandle(x, { create: crea }); return d; }
-async function scrivi(percorso, corpo, avanza, daQui = 0) { // testo, byte o flusso: il gioco non passa mai intero dalla memoria
-  const i = percorso.lastIndexOf('/'), d = await cartella(percorso.slice(0, i)), nome = percorso.slice(i + 1);
-  const src = URL.createObjectURL(new Blob([`onmessage=async(e)=>{let h;try{const{d,nome,corpo,daQui}=e.data;const f=await d.getFileHandle(nome,{create:true});h=await f.createSyncAccessHandle();h.truncate(daQui);let n=daQui;
-    const tutto=(b)=>{let w=0;while(w<b.length)w+=h.write(b.subarray(w),{at:n+w});n+=w;};
-    if(typeof corpo==='string')tutto(new TextEncoder().encode(corpo));else if(corpo instanceof Uint8Array)tutto(corpo);
-    else if(corpo instanceof Blob){for(let p=0;p<corpo.size;p+=4194304){tutto(new Uint8Array(await corpo.slice(p,p+4194304).arrayBuffer()));postMessage({n});}}
-    h.flush();h.close();postMessage({fine:1});}catch(x){try{h&&h.close()}catch{}postMessage({errore:x.name+': '+x.message});}}`], { type: 'text/javascript' }));
+// Il processo che scrive apre la cartella da solo e riceve soltanto byte: alcuni Safari non lasciano passare ne' i riferimenti alle cartelle ne' i file.
+async function scrivi(percorso, corpo, avanza, daQui = 0) { // testo, byte o file: il gioco non passa mai intero dalla memoria
+  const dati = typeof corpo === 'string' ? new TextEncoder().encode(corpo) : corpo, quanti = dati instanceof Blob ? dati.size : dati.byteLength;
+  const src = URL.createObjectURL(new Blob([`let h,n=0;onmessage=async(e)=>{const m=e.data;try{
+    if(m.percorso){const p=m.percorso.split('/').filter(Boolean),nome=p.pop();let d=await navigator.storage.getDirectory();for(const x of p)d=await d.getDirectoryHandle(x,{create:true});
+      h=await(await d.getFileHandle(nome,{create:true})).createSyncAccessHandle();await h.truncate(m.daQui);n=m.daQui;}
+    else if(m.b){const b=new Uint8Array(m.b);let w=0;while(w<b.length){const k=h.write(b.subarray(w),{at:n+w});if(!k)throw new Error('spazio finito?');w+=k;}n+=w;}
+    else{await h.flush();await h.close();h=null;}
+    postMessage({n});}catch(x){try{h&&h.close()}catch{}postMessage({errore:x.name+': '+x.message});}}`], { type: 'text/javascript' }));
   const w = new Worker(src);
-  try { await new Promise((ok, ko) => { w.onmessage = ({ data: m }) => { if (m.fine) ok(); else if (m.errore) ko(new Error(m.errore)); else avanza?.(m.n); }; w.onerror = (e) => ko(new Error(e.message)); w.postMessage({ d, nome, corpo, daQui }); }); }
-  finally { w.terminate(); URL.revokeObjectURL(src); }
+  const chiedi = (m, passa = []) => new Promise((ok, ko) => { w.onmessage = ({ data }) => data.errore ? ko(new Error('scrittura di ' + percorso + ': ' + data.errore)) : ok(data.n); w.onerror = (e) => ko(new Error('processo di scrittura: ' + (e.message || 'non parte'))); w.postMessage(m, passa); });
+  try {
+    await chiedi({ percorso, daQui });
+    for (let p = 0; p < quanti; p += 4194304) { const b = await dati.slice(p, p + 4194304); const c = b instanceof Blob ? await b.arrayBuffer() : b.buffer; const n = await chiedi({ b: c }, [c]); if (dati instanceof Blob) avanza?.(n); }
+    await chiedi({ fine: 1 });
+  } finally { w.terminate(); URL.revokeObjectURL(src); }
 }
 async function pezzo(url, tipo) { // i .gz si scompattano qui: 40 MB di motore diventano circa 12 da scaricare
   const r = await fetch(url); if (!r.ok) throw new Error(url + ': ' + r.status); let b = new Uint8Array(await r.arrayBuffer());
@@ -197,5 +203,5 @@ async function main() {
   if (REMOTO) { const testa = await fetch(REMOTO, { method: 'HEAD' }); if (!(await installato()) || q.get('nuovo') || +testa.headers.get('content-length') !== (await installato()).size) await installa(await (await fetch(REMOTO)).blob()); }
   await schermata(); if (q.get('auto') && !$('gioca').hidden) $('gioca').click();
 }
-const guasto = (e) => { tutto.push('ERRORE PAGINA ' + (e?.stack || e)); $('diagnosi').hidden = false; $('avvio').hidden = false; barra(null); stato('Errore: ' + (e?.message || e)); console.error(e); $('gioca').disabled = false; };
+const guasto = (e) => { tutto.push('ERRORE PAGINA ' + (e?.name || '') + ': ' + (e?.message || e) + '\n' + (e?.stack || '')); $('diagnosi').hidden = false; $('avvio').hidden = false; barra(null); stato('Errore: ' + (e?.message || e)); console.error(e); $('gioca').disabled = false; };
 main().catch(guasto);
